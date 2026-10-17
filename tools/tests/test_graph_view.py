@@ -1,7 +1,7 @@
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import graph_view as g
-P = lambda i: {"id": i}
+P = lambda i: {"id": i, "verified": True}
 G = {"a": {"div": 0, "title": "A", "prereqs": [], "problems": [P("p1")]},
      "b": {"div": 1, "title": "B", "prereqs": ["a"], "problems": [P("p2")]},
      "c": {"div": 1, "title": "C", "prereqs": ["a"], "problems": []}}

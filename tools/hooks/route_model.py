@@ -4,9 +4,9 @@
 Opt-in. Log-only unless UNIFY_ROUTE=1. Only touches spawns whose `model` is absent, never overrides an explicit choice.
 Types routed by default: Explore, claude-code-guide, haiku-lean. UNIFY_ROUTE_GP=1 also routes general-purpose.
 UNIFY_ROUTE_MODEL (default "haiku") is the model written. Fails open on any error.
-Output shape (updatedInput directly under hookSpecificOutput): code.claude.com/docs/en/hooks. UNVERIFIED in a live session:
-the docs fetched this iter did not show whether updatedInput needs permissionDecision "allow"; we send "allow" only when rewriting.
-Replay of what this saves on real transcripts: tools/route_replay.py. Quality of the cheaper model is NOT measured.
+Output: updatedInput directly under hookSpecificOutput (docs, refuter 34: needs no permissionDecision; we omit "allow" so the
+permission prompt is unchanged). UNVERIFIED in a live session. Savings by tools/route_replay.py: default types ~ $1 total;
+the money is general-purpose spawns with no model ($152 -> $42 repriced at haiku, upper bound, quality + cache loss unmeasured).
 """
 import json
 import os
@@ -27,8 +27,7 @@ def decide(data, env):
     if env.get("UNIFY_ROUTE") != "1":
         print(f"[route_model log-only] would set model={model} for {tin.get('subagent_type')}: {tin.get('description')}", file=sys.stderr)
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
-                                   "updatedInput": dict(tin, model=model)}}
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": dict(tin, model=model)}}
 
 
 if __name__ == "__main__":

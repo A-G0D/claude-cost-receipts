@@ -7,6 +7,8 @@ import glob, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from receipts import usd_of
 
+HAIKU = os.environ.get("ROUTE_HAIKU", "haiku")  # "haiku" -> haiku-5-5 row; ROUTE_HAIKU=haiku-4-5 gives the 10x pricier sensitivity (refuter 34 #2)
+
 
 def run_cost(path):
     """(actual USD, haiku USD, usd on non-haiku) for one subagent transcript; dedupes turns by message id."""
@@ -17,7 +19,7 @@ def run_cost(path):
         m = o.get("message") if isinstance(o, dict) else None
         if isinstance(m, dict) and o.get("type") == "assistant" and isinstance(m.get("usage"), dict):
             model, u = str(m.get("model") or ""), m["usage"]
-            a, h = usd_of(model, u), usd_of("haiku", u)
+            a, h = usd_of(model, u), usd_of(HAIKU, u)
             if a is not None: d[m.get("id") or o.get("uuid")] = (a, h, model)
     return d.values()
 

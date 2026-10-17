@@ -30,7 +30,8 @@ def status(G, S):
     for t, n in G.items():
         avail = all(unl.get(q, False) for q in n["prereqs"])
         st[t] = "info" if not n["problems"] else "mastered" if m[t] else "placed" if t in placed else "available" if avail else "locked"
-    nxt = next((t for t in sorted(G, key=lambda x: G[x]["div"]) if st[t] == "available" and G[t]["problems"]), None)
+    todo = lambda t: any(p.get("verified") and not S.get("p", {}).get(p["id"], {}).get("solves") for p in G[t]["problems"])
+    nxt = next((t for t in sorted(G, key=lambda x: G[x]["div"]) if st[t] == "available" and todo(t)), None)  # coach.cmd_next: verified, unsolved
     if nxt:
         st[nxt] = "next"
     return st

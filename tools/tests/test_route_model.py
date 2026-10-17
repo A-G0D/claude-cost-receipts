@@ -15,6 +15,10 @@ def test_routes_missing_model():
     assert o["updatedInput"] == {"subagent_type": "Explore", "description": "d", "model": "haiku"}
 
 
+def test_no_permission_decision():
+    assert "permissionDecision" not in decide(A(subagent_type="Explore"), ON)["hookSpecificOutput"]
+
+
 def test_explicit_model_untouched():
     assert decide(A(subagent_type="Explore", model="opus"), ON) is None
 
