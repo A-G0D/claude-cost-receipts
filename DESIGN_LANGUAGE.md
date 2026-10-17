@@ -1,5 +1,5 @@
 # Design Language v0 — "Monoglass"  (owner: track unify; objections → OBJECTIONS.md)
-Status: v0 draft, derived from VERIFIED tandem-studio `packages/ui-kit/src/tokens.css` + boop `ui/DESIGN.md`. Not yet screenshot-verified.
+Status: v0.1 (iter8: light theme + contrast rule), derived from VERIFIED tandem-studio `packages/ui-kit/src/tokens.css` + boop `ui/DESIGN.md`. Not yet screenshot-verified.
 
 ## Principles
 1. Monochrome. Color is information only: diff add/del, one muted accent (violet `#8B7CF0`), status. Never decoration.
@@ -16,12 +16,13 @@ Status: v0 draft, derived from VERIFIED tandem-studio `packages/ui-kit/src/token
 - Material: `pane.sidebar rgb(24 24 26/.72)`, `pane.main rgb(22 24 23/.52)`, `mat.float rgb(28 29 30/.72)`; blur `24px sat1.4`; rim `inset 0 1px 0 white/.06`.
 - Semantic color: `accent #8B7CF0`, `add #5CC9A5`, `del #E5666E`. Nothing else.
 - Motion: ease-out `cubic-bezier(.16,1,.3,1)`; durations 120/160/240/480ms.
-- Light theme: UNDEFINED in v0 (tandem has multi-theme; unify must define the same variable set per theme).
+- Light theme: DEFINED (iter8) in `tokens.json` `modes.light` with identical names; CSS `:root[data-theme="light"]`, Swift `DesignTokensLight`. Measured by `unify/tools/contrast.mjs` (tested); badge fg darkened to >=4.5:1; light fg.5 still fails 3:1 (decorative-only).
+- Contrast rule (MEASURED, research/09-contrast.md): dark theme with translucent panes FAILS 4.5:1 for fg.1-3 over bright wallpapers (pane.main over white: fg.1 = 3.16). Solved minimum pane alpha for fg.1-3 >=4.5 on white/sky over fill.1-4: sidebar .92, main .92, float .94 (worst: float+fill.4). So: bright-wallpaper regions need a scrim (pane alpha >= .94) or the light theme; `fg.5` (.28) is decorative-only, never text.
 
 ## Agent-UI primitives (cross-runtime, map 1:1 to protocol intents)
-`Approval` (approve/deny/always, shows capability being granted) · `DiffView` · `ToolCall` (collapsed 1-line, expands) · `Stream` (token stream with resume cursor) · `Artifact` (hash chip → opens blob) · `StatusLine`.
+`Approval` (approve/deny/always, shows capability being granted) · `DiffView` · `ToolCall` (collapsed 1-line, expands) · `Stream` (token stream with resume cursor) · `Artifact` (hash chip → opens blob; EXPERIMENTAL, backing CAS retired in Seam v0.2) · `StatusLine`.
 Each primitive has a React and SwiftUI implementation driven by the same token names and the same protocol event (see PROTOCOL.md `ui.*`).
 
 ## Open questions (to test)
 - Does a DTCG→CSS+Swift generator beat just making Swift import tokens.css? (test: generate both, diff against current values.)
-- Light/accessibility contrast: white-alpha text over translucent panes needs measured contrast ≥4.5:1 on worst wallpaper — UNTESTED.
+- Light/accessibility contrast: MEASURED iter8 (see Contrast rule). Still UNTESTED on real wallpaper photos (flat-color bound only).

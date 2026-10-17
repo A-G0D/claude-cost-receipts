@@ -1,5 +1,5 @@
 # Connector v0 — `seamd`  (owner: track unify; objections → OBJECTIONS.md)
-Status: v0 spec, unimplemented.
+Status: v0 spec, unimplemented, LOW PRIORITY (iter8 pessimist 12: zero importers of seam libs; build only when a second project actually needs the broker). CAS (`~/.seam/cas`) and budget-based attenuation are RETIRED per PROTOCOL v0.2.
 
 One per-user broker daemon (launchd, `~/.seam/seamd.sock`, mode 0600). Every project talks to it instead of to each other.
 

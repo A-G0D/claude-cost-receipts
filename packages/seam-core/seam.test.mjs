@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, appendFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ulid, envelope, checkEnvelope, Decoder, encode, EventLog, TRACE_RE } from './seam.mjs';
+import { ulid, envelope, checkEnvelope, Decoder, encode, EventLog, TRACE_RE, Cas } from './seam.mjs';
 
 test('ulid: 26 chars, time-sortable', () => {
   const a = ulid(1000), b = ulid(2000);
@@ -66,4 +67,59 @@ test('conformance fixture: bytewise decode, valid envelopes, byte-identical re-e
   for (const b of raw) out.push(...d.feed(Buffer.from([b])));
   assert.equal(out.length, 2); out.forEach(checkEnvelope);
   assert.equal(out.map(encode).join(''), raw.toString('utf8'));
+});
+test('cas: roundtrip, sha256 artifact, bytes, preview', () => {
+  const cas = new Cas(mkdtempSync(join(tmpdir(), 'cas-'))), s = 'héllo €😀 '.repeat(40);
+  const r = cas.put(s);
+  assert.equal(r.artifact, 'sha256:' + createHash('sha256').update(s, 'utf8').digest('hex'));
+  assert.equal(r.bytes, Buffer.byteLength(s)); assert.equal(r.preview, s.slice(0, 200));
+  assert.equal(cas.read(r.artifact).toString('utf8'), s);
+  const b = cas.put(Buffer.from([0, 1, 2])); assert.deepEqual(cas.read(b.artifact), Buffer.from([0, 1, 2]));
+});
+test('cas: idempotent put, 0600 mode, single blob', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cas-')), cas = new Cas(dir);
+  const a = cas.put('same'), b = cas.put('same');
+  assert.deepEqual(a, b);
+  assert.deepEqual(readdirSync(dir), [a.artifact.slice(7)]);
+  assert.equal(statSync(join(dir, a.artifact.slice(7))).mode & 0o777, 0o600);
+});
+test('cas: range read clamps at EOF', () => {
+  const cas = new Cas(mkdtempSync(join(tmpdir(), 'cas-'))), { artifact } = cas.put('0123456789');
+  assert.equal(cas.read(artifact, 2, 3).toString(), '234');
+  assert.equal(cas.read(artifact, 8).toString(), '89');
+  assert.equal(cas.read(artifact, 50).length, 0);
+  assert.equal(cas.read(artifact).toString(), '0123456789');
+  assert.throws(() => cas.read(artifact, -1));
+});
+test('cas: traversal and malformed hashes rejected, missing throws', () => {
+  const cas = new Cas(mkdtempSync(join(tmpdir(), 'cas-')));
+  for (const bad of ['../../etc/passwd', 'sha256:../../x', 'sha256:' + 'A'.repeat(64), 'sha256:' + 'a'.repeat(63), 'md5:' + 'a'.repeat(64), '', undefined]) {
+    assert.throws(() => cas.read(bad), TypeError); assert.throws(() => cas.ref(bad), TypeError);
+  }
+  assert.throws(() => cas.read('sha256:' + 'a'.repeat(64)));
+  assert.throws(() => cas.ref('sha256:' + 'a'.repeat(64)));
+});
+test('cas: gc keeps referenced blobs, deletes unreferenced old ones', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cas-')), cas = new Cas(dir);
+  const old = (h) => utimesSync(join(dir, h.slice(7)), new Date(Date.now() - 3600e3), new Date(Date.now() - 3600e3));
+  const keep = cas.put('keep me'), drop = cas.put('drop me'), fresh = cas.put('fresh');
+  [keep, drop].forEach((r) => old(r.artifact));
+  cas.ref(keep.artifact); cas.ref(keep.artifact); cas.unref(keep.artifact);
+  assert.equal(cas.gc({ maxAgeMs: 1000 }), 1); // drop only: keep is referenced, fresh is too new
+  assert.equal(cas.read(keep.artifact).toString(), 'keep me');
+  assert.throws(() => cas.read(drop.artifact));
+  assert.equal(cas.read(fresh.artifact).toString(), 'fresh');
+  cas.unref(keep.artifact); old(keep.artifact);
+  assert.equal(cas.gc({ maxAgeMs: 1000 }), 1); // refcount back to 0 -> collected
+  assert.throws(() => cas.read(keep.artifact));
+  assert.throws(() => cas.gc({ maxAgeMs: -1 }), RangeError);
+});
+
+test('cas: re-put refreshes mtime (gc keeps it) and repairs truncated blob', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cas-')), c = new Cas(dir);
+  const { artifact } = c.put('hello world'), p = join(dir, artifact.slice(7));
+  const old = new Date(Date.now() - 1e7); utimesSync(p, old, old);
+  c.put('hello world'); assert.equal(c.gc({ maxAgeMs: 1000 }), 0);
+  writeFileSync(p, 'hel'); c.put('hello world');
+  assert.equal(c.read(artifact).toString(), 'hello world');
 });

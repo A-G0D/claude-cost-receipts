@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { generateCss, generateSwift } from './build.mjs';
+import { BACKDROPS, PANES, FILLS, minFor, ratio, contrast, toRgba } from '../tools/contrast.mjs';
 
 const SRC = process.env.TOKENS_SRC ?? `${homedir()}/tandem-studio/packages/ui-kit/src/tokens.css`;
 const tokens = JSON.parse(readFileSync(new URL('./tokens.json', import.meta.url), 'utf8'));
@@ -34,7 +35,7 @@ test('generated CSS matches tandem-dark source values for every token', () => {
   assert.notEqual(start, -1, `tandem-dark block not found in ${SRC}`);
   const body = src.slice(src.indexOf('{', start) + 1, src.indexOf('}', start));
   const want = decls(body);
-  const got = decls(generateCss(tokens));
+  const got = decls(generateCss(tokens).split(':root[data-theme="light"]')[0]);
 
   const report = [];
   for (const k of new Set([...Object.keys(want), ...Object.keys(got)])) {
@@ -51,5 +52,37 @@ test('generated Swift declares every token', () => {
   for (const k of Object.keys(tokens.color)) {
     const name = k.replace(/-(\w)/g, (_, c) => c.toUpperCase());
     assert.match(swift, new RegExp(`static let ${name} = `), `missing ${name}`);
+  }
+  assert.match(swift, /enum DesignTokensLight \{/);
+});
+
+test('light theme has every dark token name, in CSS and Swift', () => {
+  const light = tokens.modes.light.color;
+  const lightCss = decls(generateCss(tokens).split(':root[data-theme="light"]')[1]);
+  const lightSwift = generateSwift(tokens).split('enum DesignTokensLight')[1];
+  for (const k of Object.keys(tokens.color)) {
+    assert.ok(k in light, `light missing ${k}`);
+    assert.ok(k in lightCss, `light CSS missing --${k}`);
+    assert.match(lightSwift, new RegExp(`static let ${k.replace(/-(\w)/g, (_, c) => c.toUpperCase())} = `));
+  }
+  assert.equal(Object.keys(lightCss).length, Object.keys(tokens.color).length);
+});
+
+// Same WCAG math and thresholds as tools/contrast.mjs (minFor, BACKDROPS, PANES, FILLS).
+const WHITE = [255, 255, 255];
+const L = tokens.modes.light.color;
+
+test('light fg-1..3 reach minFor() over every pane, fill and backdrop', () => {
+  for (const pane of PANES) for (const fill of FILLS) for (const fg of ['fg-1', 'fg-2', 'fg-3']) for (const bd of Object.keys(BACKDROPS)) {
+    const r = ratio(BACKDROPS[bd], toRgba(L[pane]), toRgba(L[fill]), toRgba(L[fg]));
+    assert.ok(r >= minFor(fg), `${fg} on ${pane}/${fill} over ${bd}: ${r.toFixed(2)} < ${minFor(fg)}`);
+  }
+});
+
+test('light accent, add, del and badge-N-fg reach 4.5:1 on white', () => {
+  const keys = ['accent', 'add', 'del', ...[1, 2, 3, 4, 5, 6].map((i) => `badge-${i}-fg`)];
+  for (const k of keys) {
+    const r = contrast(toRgba(L[k]).rgb, WHITE);
+    assert.ok(r >= 4.5, `${k} on white: ${r.toFixed(2)}`);
   }
 });
