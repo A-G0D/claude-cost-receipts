@@ -95,11 +95,10 @@ def saturate(rgb, s):  # CSS filter saturate matrix on gamma-encoded 0..1 rgb (H
 def pixels(path, dim=None, sat=None):
     dim = DIM if dim is None else dim; sat = SAT if sat is None else sat
     im = Image.open(path).convert('RGB'); im = im.resize((IMG_W, round(im.height*IMG_W/im.width)), Image.BOX)
-    a = s2l(np.asarray(im, float)/255)                          # sRGB -> linear
-    a = gauss(a, BLUR_CSS*IMG_W/CSS_W)                          # blur in linear light
-    a = s2l(saturate(l2s(a), sat))                              # saturate matrix in encoded space, back to linear
-    a = s2l(l2s(a)*dim)                                         # dim last (CSS order); same sRGB multiply as the old code
-    return (l2s(a)*255).reshape(-1, 3)                          # sRGB 0..255 rows for the existing compositing math
+    a = np.asarray(im, float)/255
+    a = gauss(a, BLUR_CSS*IMG_W/CSS_W)                          # Chrome blurs gamma-encoded values (research/25: linear-light blur was 8 levels too bright)
+    a = saturate(a, sat)
+    return (a*dim*255).reshape(-1, 3)                           # dim last (CSS order)                          # sRGB 0..255 rows for the existing compositing math
 def lum_v(rgb): return (s2l(rgb/255) * [.2126, .7152, .0722]).sum(-1)
 def ratio_v(bd, pane, pa, fg, fill='fill-2'):
     fc, fa = tok(fill); s = fa*np.array(fc) + (1-fa) * (np.array(tok(pane)[0])*pa + bd*(1-pa))
@@ -117,10 +116,9 @@ def min_alpha_v(px, pane, q=0):
 def selftest():
     import unittest
     class T_(unittest.TestCase):
-        def test_linear_avg(self):
-            a = np.zeros((8, 8, 3)); a[:, :4] = 1  # half white half black, linear light
-            self.assertAlmostEqual(float(lum_v(l2s(a.mean((0, 1)))*255)), .5, places=3)
-            self.assertLess(float(lum_v(np.array([127.5]*3))), .22)  # the legacy sRGB-mean error (0.214)
+        def test_blur_encoded(self):  # half black/white: blurred edge midpoint is encoded 127.5 (Chrome), not linear-light 188
+            im = Image.fromarray(np.kron([[0, 255]], np.ones((360, 180), np.uint8)).astype(np.uint8)).convert('RGB'); im.save('/tmp/_bw.png')
+            px = pixels('/tmp/_bw.png', 1.0, 1.0).reshape(360, 360, 3); self.assertAlmostEqual((px[180, 179, 0] + px[180, 180, 0]) / 2, 127.5, delta=1)
         def test_sat_identity(self):
             x = np.random.rand(5, 5, 3); self.assertTrue(np.allclose(saturate(x, 1.0), x))
         def test_gauss_flat(self):
