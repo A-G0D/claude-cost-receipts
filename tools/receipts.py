@@ -151,6 +151,7 @@ def agent_rows(root, usd=False, since=None):
     for p in glob.glob(os.path.join(root, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True):
         try: m = json.load(open(p[:-6] + ".meta.json"))
         except (OSError, ValueError): m = {}
+        if p not in ch: continue  # appeared after charged() globbed (live session)
         ts = ch[p][0]
         if since and not ts: continue
         rows.append((sum(ts), os.path.relpath(p, root).split(os.sep)[1][:8], os.path.basename(p)[6:-6][:8],
