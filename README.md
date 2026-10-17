@@ -11,14 +11,14 @@ Default unit = ITE (input-equivalent tokens): in 1, cache write 1.25, cache read
 Dedupes by message id; joins subagent transcripts to parent session.
 
 ## Real run (owner's machine, 1454 sessions, 104,414 turns, 2298M ITE; corrected iter8 (also cross-session dedupe) — earlier runs missed `subagents/workflows/wf_*` transcripts and under-reported by ~22%)
-- Subagents = 51.8% of ITE cost (59.6% in --usd). Top-10% of turns = 32.8% (turn tail is mild).
-- Subagent runs (2278): top 1% = 18.5% of cost, top 10% = 53.4%; median 0.20M, p90 1.23M ITE.
+- Subagents = 51.8% of ITE cost over all turns (56.0% of priced USD; unpriced deepseek turns excluded). Top-10% of turns = 32.8% (mild on all turns; 47% on priced USD turns).
+- Subagent runs (~2300): top 1% = 18.5% of cost, top 10% = 53.4%; median 0.20M, p90 1.23M ITE.
 - Largest single subagent: 69M ITE = $34.51 vs next-biggest $13.33 (`--agents --usd`). `/usage` shows only percentage shares; ccusage has no subagent split (v20.0.34, run locally).
 - `--usd` priced total excludes non-Anthropic models (unpriced turns shown in header), so ITE and $ headlines differ. Replayed message ids across resumed/forked files are charged once (ties: sorted path, so per-session attribution of forks is arbitrary).
 
 ## Recipes (from the numbers)
 1. Look at the top subagent per session first; one runaway outweighs hundreds of normal ones.
-2. Tell subagents exact file paths and a <300-word return; median run is 0.26M, so p90+ means it explored blindly.
+2. Tell subagents exact file paths and a <300-word return; median run is 0.20M, so p90+ means it explored blindly.
 3. Cache reads are 0.1x: keep prompts stable, avoid reshuffling early context.
 
 ## Not done (tested, killed)
