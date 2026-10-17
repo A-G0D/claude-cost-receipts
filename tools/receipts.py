@@ -12,11 +12,10 @@ W = (("input_tokens", 1.0), ("cache_creation_input_tokens", 1.25), ("cache_read_
 
 # USD per MTok: (input, 5m cache write, cache read, output). Source: https://platform.claude.com/docs/en/about-claude/pricing
 # (research/16-pricing.md, VERIFIED rows). Footnotes on cache-read for 5.5 not captured, UNVERIFIED.
-# shortcut: 1h cache writes priced at the 5m rate, upgrade if transcripts split ephemeral_1h usage.
-PRICES = {"opus-5-5": (4, 5, 0.20, 20), "sonnet-5-5": (2, 2.5, 0.10, 10), "sonnet-5": (2, 2.5, 0.20, 10),
+PRICES = {"opus-5": (5, 6.25, 0.50, 25), "opus-5-5": (4, 5, 0.20, 20), "sonnet-5-5": (2, 2.5, 0.10, 10), "sonnet-5": (2, 2.5, 0.20, 10),
           "haiku-5-5": (0.10, 0.125, 0.01, 0.50), "haiku-5-5-long": (0.50, 0.625, 0.05, 2.50), "haiku-4-5": (1, 1.25, 0.10, 5)}
 # first substring match wins; order matters ('sonnet-5-5' before 'sonnet-5' before alias 'sonnet'; alias mappings INFERRED)
-MATCH = (("opus", "opus-5-5"), ("sonnet-5-5", "sonnet-5-5"), ("sonnet-5", "sonnet-5"), ("sonnet", "sonnet-5-5"),
+MATCH = (("opus-5-5", "opus-5-5"), ("opus-5", "opus-5"), ("opus", "opus-5-5"), ("sonnet-5-5", "sonnet-5-5"), ("sonnet-5", "sonnet-5"), ("sonnet", "sonnet-5-5"),
          ("haiku-4-5", "haiku-4-5"), ("haiku", "haiku-5-5"))
 
 def ite(u):
