@@ -78,9 +78,50 @@ def turns_usd(path, since=None):
             else: d[k] = max(d.get(k, 0), c)
     return list(d.values()), len(unpriced)
 
-def load(path, usd, since=None):
-    """(per-turn list, unpriced count): ITE list with 0 unpriced, or USD via turns_usd."""
-    return turns_usd(path, since) if usd else (turns(path, since), 0)
+def _when(o):
+    """Line timestamp as aware datetime; missing or unparseable sorts last (datetime.max)."""
+    try: t = datetime.fromisoformat(str(o.get("timestamp")).replace("Z", "+00:00"))
+    except ValueError: return datetime.max.replace(tzinfo=timezone.utc)
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+def turns_by_id(path, usd=False, since=None):
+    """message id -> (ITE or USD, earliest line timestamp) for one file; value None if unpriced (usd only).
+    Same id dedupe as turns() (max value). Used by charged() so replayed ids are charged once globally."""
+    d = {}
+    for line in open(path, errors="replace"):
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(o, dict): continue  # valid JSON but not an object, e.g. '[1]'
+        m = o.get("message")
+        if o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict) \
+                and (since is None or in_window(o.get("timestamp"), since)):
+            k = m.get("id") or o.get("uuid")
+            v = usd_of(str(m.get("model") or ""), m["usage"]) if usd else ite(m["usage"])
+            t = _when(o)
+            if k not in d: d[k] = (v, t)
+            else:
+                ov, ot = d[k]
+                nv = ov if v is None else v if ov is None else max(ov, v)
+                d[k] = (nv, min(ot, t))
+    return d
+
+def charged(root, usd=False, since=None):
+    """{transcript path: (per-turn values, unpriced count)} over main and subagent transcripts under root.
+    Each message id is charged once globally: to the file whose earliest line for it is earliest (ties: sorted path)."""
+    paths = sorted(set(glob.glob(os.path.join(root, "*", "*.jsonl")))
+                   | set(glob.glob(os.path.join(root, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True)))
+    per = {p: turns_by_id(p, usd, since) for p in paths}
+    best = {}
+    for p in paths:
+        for k, (_, t) in per[p].items():
+            if k not in best or t < best[k][0]: best[k] = (t, p)
+    out = {}
+    for p in paths:
+        vals = [v for k, (v, _) in per[p].items() if best[k][1] == p]
+        out[p] = ([v for v in vals if v is not None], sum(v is None for v in vals))
+    return out
 
 def num(x, usd, w=8):
     return f"${x:{w}.2f}" if usd else f"{x/1e6:{w}.2f}M"
@@ -92,11 +133,11 @@ def tail_share(ts, frac=0.1):
     return sum(s[:n]) / (sum(s) or 1)
 
 def receipts(root, usd=False, since=None):
-    out = []
+    out, ch = [], charged(root, usd, since)
     for p in glob.glob(os.path.join(root, "*", "*.jsonl")):
         sid = p[:-6]
-        main, mu = load(p, usd, since)
-        subs = {os.path.basename(a)[6:-6]: load(a, usd, since) for a in glob.glob(sid + "/subagents/**/agent-*.jsonl", recursive=True)}
+        main, mu = ch[p]
+        subs = {os.path.basename(a)[6:-6]: ch[a] for a in glob.glob(sid + "/subagents/**/agent-*.jsonl", recursive=True)}
         out.append({"session": os.path.basename(sid), "project": os.path.basename(os.path.dirname(p)),
                     "main": sum(main), "subs": {k: sum(v[0]) for k, v in subs.items()},
                     "turns": main + [x for v in subs.values() for x in v[0]], "unpriced": mu + sum(v[1] for v in subs.values())})
@@ -104,11 +145,11 @@ def receipts(root, usd=False, since=None):
 
 def agent_rows(root, usd=False, since=None):
     """(cost, session, agent id, agentType, description) per subagent. With since, agents with no in-window turns are dropped."""
-    rows = []
+    rows, ch = [], charged(root, usd, since)
     for p in glob.glob(os.path.join(root, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True):
         try: m = json.load(open(p[:-6] + ".meta.json"))
         except (OSError, ValueError): m = {}
-        ts = load(p, usd, since)[0]
+        ts = ch[p][0]
         if since and not ts: continue
         rows.append((sum(ts), os.path.relpath(p, root).split(os.sep)[1][:8], os.path.basename(p)[6:-6][:8],
                      str(m.get("agentType", "?")), str(m.get("description", ""))[:60]))
@@ -195,6 +236,15 @@ def selftest():
     assert [r["subs"].get("w") for r in receipts(d) if r["session"] == "s3"] == []  # s3 has no main .jsonl
     open(f"{d}/q/s3.jsonl", "w").write("123\n")
     assert [r["subs"]["w"] for r in receipts(d) if r["session"] == "s3"] == [10.0]
+    # replayed id: m1 in main s4 (later) and in subagent y (earlier) -> charged once, to the earlier file
+    z = tempfile.mkdtemp(); os.makedirs(f"{z}/r/s5/subagents"); os.makedirs(f"{z}/r/s4")
+    open(f"{z}/r/s4.jsonl", "w").write(at("m1", stamp(now), output_tokens=1) + "\n")
+    open(f"{z}/r/s5/subagents/agent-y.jsonl", "w").write(at("m1", stamp(now - timedelta(hours=1)), output_tokens=2) + "\n")
+    open(f"{z}/r/s5.jsonl", "w").write("\n")
+    open(f"{z}/r/s5/subagents/agent-y.meta.json", "w").write('{"agentType":"t"}')
+    got = {r["session"]: (r["main"], r["subs"]) for r in receipts(z)}
+    assert got == {"s4": (0, {}), "s5": (0, {"y": 10.0})}, got
+    assert agent_rows(z) == [(10.0, "s5", "y", "t", "")], agent_rows(z)
     print("ok")
 
 if __name__ == "__main__":

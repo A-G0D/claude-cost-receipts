@@ -7,7 +7,7 @@ Cost receipts for Claude Code: per-session / per-subagent token cost tree from `
     python3 -I tools/receipts.py --agents --by-type --usd --since 7d
     python3 -I tools/receipts.py --selftest
 
-Default unit = ITE (input-equivalent tokens): in 1, cache write 1.25, cache read 0.1, out 5; model-blind. `--usd` is model-aware (Anthropic list prices, research/16-pricing.md; deepseek etc. unpriced = 0; on Max/OAuth $ is a relative yardstick, not a bill). Cross-check vs ccusage: -6.1% / +0.9% on the two biggest sessions, no other sessions validated.
+Default unit = ITE (input-equivalent tokens): in 1, cache write 1.25, cache read 0.1, out 5; model-blind. `--usd` is model-aware (Anthropic list prices, research/16-pricing.md; deepseek etc. unpriced = 0; on Max/OAuth $ is a relative yardstick, not a bill). Cross-check vs ccusage (research/19): TOKENS match exactly for 5 of 6 Claude models (sonnet-5-5 within 0.6%); ccusage over-counts deepseek-flash ~2.6x (repeated message ids without requestId). USD: our table is ~11% below ccusage on opus-5-5, ~6% on sonnet-5-5 (their price table is not exposed, ours is research/16, footnotes UNVERIFIED); per-session USD differs a lot because ccusage lists workflow subagents as separate wf_* sessions (the earlier -6%/+1% two-session check was luck).
 Dedupes by message id; joins subagent transcripts to parent session.
 
 ## Real run (owner's machine, 1454 sessions, 105,813 turns, 2351M ITE; corrected iter8 — earlier runs missed `subagents/workflows/wf_*` transcripts and under-reported by ~22%)
