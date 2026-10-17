@@ -1,5 +1,5 @@
 """E2: predict a subagent's 'top-10% costly' label from spawn metadata (agentType, model, description, first prompt).
-Chronological split: older 50% train / newer 50% test; threshold = train p90 of ITE. Read-only.
+Session-grouped 5-fold (no session in both train and test; chrono split leaked, research/32); threshold = train p90 of ITE. Read-only.
 Scorers: global rate, agentType median, bucket (first-3 desc words + prompt-len decile, backoff), kNN (Jaccard, k=5).
 Metrics on test: precision@20 and recall@20 of costly class (ties in score -> expected value, no luck from order).
 usage: python3 -I tools/cost_prior.py [projects_dir]    selftest: --selftest
@@ -23,7 +23,7 @@ def load(root):
                 if isinstance(c, list): c = " ".join(b.get("text", "") for b in c if isinstance(b, dict))
                 ts, pr = o.get("timestamp") or "", str(c); break
         if pr is None: continue
-        rows.append(dict(ts=ts, type=str(m.get("agentType", "?")), model=str(m.get("model", "?")),
+        rows.append(dict(sess=os.path.relpath(p, root).split(os.sep)[1], ts=ts, type=str(m.get("agentType", "?")), model=str(m.get("model", "?")),
                          desc=str(m.get("description", "")), prompt=pr, cost=sum(turns(p))))
     return sorted(rows, key=lambda r: r["ts"])
 
@@ -63,24 +63,41 @@ def pk(test, score, thr, k=20):
         if left <= 0: break
     kk = min(k, len(s)); return hits / kk, hits / (pos or 1), pos
 
-def run(rows, k=20):
-    n = len(rows); tr, te = rows[:n // 2], rows[n // 2:]
-    thr = pct([r["cost"] for r in tr], .9); out = {"n_train": len(tr), "n_test": len(te), "thr": thr}
-    for name, f in fit(tr, thr).items(): out[name] = pk(te, f, thr, k)
+def run(rows, k=20, folds=5, min_pos_sessions=10):
+    """session-grouped CV; mean P@k/R@k over folds that have test positives. P@k withheld if too few positive sessions."""
+    ss = sorted({r["sess"] for r in rows}); fo = {s: i % folds for i, s in enumerate(ss)}
+    acc, npos, n_te = {}, 0, 0
+    for f in range(folds):
+        tr = [r for r in rows if fo[r["sess"]] != f]; te = [r for r in rows if fo[r["sess"]] == f]
+        if not tr or not te: continue
+        thr = pct([r["cost"] for r in tr], .9); n_te += len(te)
+        for name, m in fit(tr, thr).items():
+            p, rc, pos = pk(te, m, thr, k); a = acc.setdefault(name, [0.0, 0.0, 0])  # pooled: hits, slots, positives
+            a[0] += p * min(k, len(te)); a[1] += min(k, len(te)); a[2] += pos
+            if name == "global": npos += pos
+    cnt = {}
+    for r in rows:
+        if r["cost"] >= pct([x["cost"] for x in rows], .9): cnt[r["sess"]] = cnt.get(r["sess"], 0) + 1
+    psess = len(cnt); top2 = sum(sorted(cnt.values())[-2:]) / (sum(cnt.values()) or 1)
+    out = {"n": len(rows), "sessions": len(ss), "n_test": n_te, "pos": npos, "pos_sessions": psess, "top2": top2}
+    for name, a in acc.items(): out[name] = (a[0] / (a[1] or 1), a[0] / (a[2] or 1))
+    out["ok"] = psess >= min_pos_sessions and top2 < 0.5  # positives concentrated in 2 sessions = not estimable
     return out
 
 def main(argv):
     rows = load(os.path.expanduser(argv[0] if argv else "~/.claude/projects")); o = run(rows)
-    print(f"train={o['n_train']} test={o['n_test']} thr={o['thr']/1e3:.0f}k ITE  test costly={o['global'][2]}")
+    print(f"runs={o['n']} sessions={o['sessions']} test-positives={o['pos']} (top-decile runs span {o['pos_sessions']} sessions, top-2 hold {o['top2']:.0%})")
+    if not o["ok"]: print("P@20 WITHHELD: positives too few/concentrated in sessions to estimate (research/32)"); return
     for k in ("global", "agentType-median", "bucket", "knn5"):
-        p, r, _ = o[k]; print(f"{k:18s} P@20={p:.2f} R@20={r:.2f}")
+        p, r = o[k]; print(f"{k:18s} P@20={p:.2f} R@20={r:.2f}")
 
 def selftest():
     import random; random.seed(1)
-    rows = [dict(ts=f"{i:04d}", type="t", model="m", desc=("big job x" if i % 5 == 0 else "tiny job y") + str(i % 3),
+    rows = [dict(sess=f"s{i % 23}", ts=f"{i:04d}", type="t", model="m", desc=("big job x" if i % 5 == 0 else "tiny job y") + str(i % 3),
                  prompt="p" * (500 if i % 5 == 0 else 20), cost=1000.0 if i % 5 == 0 else 10.0 + i % 7) for i in range(200)]
-    o = run(rows, k=10); assert o["bucket"][0] == 1.0 and o["knn5"][0] == 1.0, o
-    assert abs(o["global"][0] - o["global"][2] / 100) < 1e-9 and o["agentType-median"][0] <= 0.25, o
+    o = run(rows, k=5); assert o["ok"] and o["bucket"][0] == 1.0 and o["knn5"][0] == 1.0, o
+    assert abs(o["global"][0] - 0.2) < 0.1 and o["agentType-median"][0] <= 0.25, o
+    assert not run(rows[:50], k=10, min_pos_sessions=99)["ok"]
     import tempfile; d = tempfile.mkdtemp(); os.makedirs(f"{d}/p/s1/subagents/workflows/wf_1")
     open(f"{d}/p/s1/subagents/workflows/wf_1/agent-w.jsonl", "w").write(json.dumps({"type": "user", "message": {"content": "hi"}}) + "\n")
     assert len(load(d)) == 1, load(d)  # nested workflow transcript is found
