@@ -86,3 +86,9 @@ test('light accent, add, del and badge-N-fg reach 4.5:1 on white', () => {
     assert.ok(r >= 4.5, `${k} on white: ${r.toFixed(2)}`);
   }
 });
+
+test('a11y overrides emit @media blocks for both themes', () => {
+  const css = generateCss(JSON.parse(readFileSync(new URL('./tokens.json', import.meta.url), 'utf8')));
+  assert.match(css, /@media \(prefers-contrast: more\) \{\n {2}:root\[data-theme="tandem-dark"\] \{\n {4}--line: rgb\(255 255 255 \/ \.16\);/);
+  assert.match(css, /@media \(prefers-reduced-transparency: reduce\)/);
+});

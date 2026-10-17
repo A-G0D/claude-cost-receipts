@@ -8,8 +8,8 @@ DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tokens", 
 
 
 def block(css, theme):
-    """Cascade-merge every `[data-theme=THEME] {}` block in source order (later wins); {} if none. @media/:is() overrides are not seen."""
-    out = {}
+    """Cascade-merge every `[data-theme=THEME] {}` block in source order (later wins); {} if none. @media blocks are stripped (a11y overrides not compared), :is() lists not seen."""
+    out, css = {}, re.sub(r"@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)  # base blocks only
     for m in re.finditer(r'\[data-theme="?%s"?\]\s*\{(.*?)\}' % re.escape(theme), css, re.S):
         out.update({k: re.sub(r"(\.\d*?)0+\b", r"\1", re.sub(r"\s+", " ", v.strip()).lower()) for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", m.group(1))})
     return out

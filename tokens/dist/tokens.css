@@ -82,7 +82,7 @@
 :root[data-theme="light"] {
   --fg-1: rgb(0 0 0 / .93);
   --fg-2: rgb(0 0 0 / .78);
-  --fg-3: rgb(0 0 0 / .58);
+  --fg-3: rgb(0 0 0 / .65);
   --fg-4: rgb(0 0 0 / .48);
   --fg-5: rgb(0 0 0 / .28);
   --fill-1: rgb(0 0 0 / .04);
@@ -117,17 +117,17 @@
   --focus: var(--line-focus);
   --scroll-thumb: rgb(0 0 0 / .18);
   --badge-1-bg: #E1F5F0;
-  --badge-1-fg: #9CDCCC;
+  --badge-1-fg: #587C73;
   --badge-2-bg: #F5EFE1;
-  --badge-2-fg: #DCCB9C;
+  --badge-2-fg: #7E755A;
   --badge-3-bg: #EDF5E1;
-  --badge-3-fg: #C3DC9C;
+  --badge-3-fg: #6C7A56;
   --badge-4-bg: #E1EEF5;
-  --badge-4-fg: #9CC6DC;
+  --badge-4-fg: #5F7986;
   --badge-5-bg: #EDE1F5;
-  --badge-5-fg: #C29CDC;
+  --badge-5-fg: #856B97;
   --badge-6-bg: #F5E1EB;
-  --badge-6-fg: #DC9CBD;
+  --badge-6-fg: #94697F;
   --p0: rgb(0 0 0 / .9);
   --p1: rgb(0 0 0 / .7);
   --p2: rgb(0 0 0 / .55);
@@ -158,4 +158,32 @@
   --error: var(--del);
   --error-surface: var(--del-row);
   --code-bg: rgb(0 0 0 / .05);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme="tandem-dark"] {
+    --pane-sidebar: #1B1C1D;
+    --pane-main: #18191A;
+    --pane-panel: #1F2120;
+    --mat-float: #222324;
+    --mat-field: #1E1F20;
+  }
+  :root[data-theme="light"] {
+    --pane-sidebar: #F2F2F3;
+    --pane-main: #F7F7F8;
+    --pane-panel: #FBFBFB;
+    --mat-float: #FFFFFF;
+    --mat-field: #FFFFFF;
+  }
+}
+@media (prefers-contrast: more) {
+  :root[data-theme="tandem-dark"] {
+    --line: rgb(255 255 255 / .16);
+    --fg-3: rgb(255 255 255 / .72);
+    --fg-4: rgb(255 255 255 / .62);
+  }
+  :root[data-theme="light"] {
+    --line: rgb(0 0 0 / .16);
+    --fg-3: rgb(0 0 0 / .72);
+    --fg-4: rgb(0 0 0 / .62);
+  }
 }
