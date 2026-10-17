@@ -75,14 +75,15 @@ const L = tokens.modes.light.color;
 // Light = tandem-light verbatim (research/41: tandem DESIGN.md:141 is normative). It misses the 4.5:1 policy in the places listed here;
 // these tests pin the EXACT failing set so a regression or an (unrecorded) fix both break the build. Remove entries when tandem is fixed.
 // fg-1/2 on pane-main/sidebar: alpha .45/.55 too low over bright backdrops (patches/tandem-pane-alpha.diff raises light panes to .62); fg-3 .56 marginal; add #1F9D74 on white <4.5.
-const KNOWN_LIGHT_FG = ['fg-1 pane-main', 'fg-1 pane-sidebar', 'fg-2 pane-main', 'fg-2 pane-sidebar', 'fg-3 mat-float', 'fg-3 pane-main', 'fg-3 pane-sidebar'], KNOWN_LIGHT_WHITE = ['add'];
+const KNOWN_LIGHT_FG = ['fg-1 pane-main', 'fg-1 pane-sidebar', 'fg-2 pane-main', 'fg-2 pane-sidebar', 'fg-3 mat-float', 'fg-3 pane-main', 'fg-3 pane-sidebar'], KNOWN_LIGHT_WHITE = ['add'], KNOWN_LIGHT_FG_CELLS = -1;
 const fails = (tuples) => [...new Set(tuples)].sort();
 
 test('light fg-1..3 policy misses are exactly the known set', () => {
   const bad = [];
   for (const pane of PANES) for (const fill of FILLS) for (const fg of ['fg-1', 'fg-2', 'fg-3']) for (const bd of Object.keys(BACKDROPS))
-    if (ratio(BACKDROPS[bd], toRgba(L[pane]), toRgba(L[fill]), toRgba(L[fg])) < minFor(fg)) bad.push(`${fg} ${pane}`);
-  assert.deepEqual(fails(bad), KNOWN_LIGHT_FG);
+    if (ratio(BACKDROPS[bd], toRgba(L[pane]), toRgba(L[fill]), toRgba(L[fg])) < minFor(fg)) bad.push(`${fg} ${pane}/${fill}/${bd}`);
+  assert.deepEqual(fails(bad.map((b) => b.split('/')[0])), KNOWN_LIGHT_FG);
+  assert.equal(bad.length, KNOWN_LIGHT_FG_CELLS, 'failing (fg,pane,fill,backdrop) cells changed');  // catches a new fill/backdrop under a listed pane
 });
 
 test('light accent, add, del and badge-N-fg 4.5:1 on white: misses are exactly the known set', () => {
