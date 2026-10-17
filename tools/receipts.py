@@ -1,9 +1,12 @@
 """Cost receipts: per-session/subagent cost tree from Claude Code transcripts. Read-only, no enforcement.
 Units are input-token equivalents (ITE): input 1, cache write 1.25, cache read 0.1, output 5 (Anthropic ratios; not $).
 --usd: USD per turn from PRICES (list prices, see comment there); unpriced models counted separately.
-usage: python3 -I tools/receipts.py [projects_dir] [--top N] [--usd] [--agents]    selftest: python3 -I tools/receipts.py --selftest
+--since 3h|24h|7d: keep only assistant turns whose transcript timestamp (UTC) is inside the window; lines without timestamp are skipped.
+--agents [--by-type]: per-subagent ranking, or per agentType count/total/median/max.
+usage: python3 -I tools/receipts.py [projects_dir] [--top N] [--usd] [--since W] [--agents [--by-type]]    selftest: python3 -I tools/receipts.py --selftest
 """
-import json, sys, glob, os
+import json, sys, glob, os, re, statistics
+from datetime import datetime, timedelta, timezone
 
 W = (("input_tokens", 1.0), ("cache_creation_input_tokens", 1.25), ("cache_read_input_tokens", 0.1), ("output_tokens", 5.0))
 
@@ -29,8 +32,20 @@ def usd_of(model, u):
     return ((u.get("input_tokens") or 0) * i + (u.get("cache_creation_input_tokens") or 0) * cw
             + (u.get("cache_read_input_tokens") or 0) * cr + (u.get("output_tokens") or 0) * o) / 1e6
 
-def turns(path):
-    """message id -> ITE; streamed duplicates share an id, keep the max (final usage)."""
+def parse_since(spec):
+    """'3h' / '24h' / '7d' -> cutoff datetime (now minus span, UTC)."""
+    m = re.fullmatch(r"(\d+)([hd])", spec)
+    if not m: sys.exit(f"--since expects like 3h, 24h or 7d, got {spec!r}")
+    return datetime.now(timezone.utc) - timedelta(**{"hours" if m[2] == "h" else "days": int(m[1])})
+
+def in_window(ts, since):
+    """True if ISO-8601 timestamp `ts` (naive means UTC) is >= `since`. Missing or unparseable -> False."""
+    try: t = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError: return False
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) >= since
+
+def turns(path, since=None):
+    """message id -> ITE; streamed duplicates share an id, keep the max (final usage). since: see in_window."""
     d = {}
     for line in open(path, errors="replace"):
         try:
@@ -38,12 +53,13 @@ def turns(path):
         except ValueError:
             continue
         m = o.get("message")
-        if o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict):
+        if o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict) \
+                and (since is None or in_window(o.get("timestamp"), since)):
             k = m.get("id") or o.get("uuid")
             d[k] = max(d.get(k, 0), ite(m["usage"]))
     return list(d.values())
 
-def turns_usd(path):
+def turns_usd(path, since=None):
     """(USD per turn, unpriced turn count). Same id dedupe as turns(); unpriced turns are excluded from the list and counted."""
     d, unpriced = {}, set()
     for line in open(path, errors="replace"):
@@ -52,16 +68,17 @@ def turns_usd(path):
         except ValueError:
             continue
         m = o.get("message")
-        if o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict):
+        if o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict) \
+                and (since is None or in_window(o.get("timestamp"), since)):
             k = m.get("id") or o.get("uuid")
             c = usd_of(str(m.get("model") or ""), m["usage"])
             if c is None: unpriced.add(k)
             else: d[k] = max(d.get(k, 0), c)
     return list(d.values()), len(unpriced)
 
-def load(path, usd):
+def load(path, usd, since=None):
     """(per-turn list, unpriced count): ITE list with 0 unpriced, or USD via turns_usd."""
-    return turns_usd(path) if usd else (turns(path), 0)
+    return turns_usd(path, since) if usd else (turns(path, since), 0)
 
 def num(x, usd, w=8):
     return f"${x:{w}.2f}" if usd else f"{x/1e6:{w}.2f}M"
@@ -72,37 +89,54 @@ def tail_share(ts, frac=0.1):
     s = sorted(ts, reverse=True); n = max(1, int(len(s) * frac))
     return sum(s[:n]) / (sum(s) or 1)
 
-def receipts(root, usd=False):
+def receipts(root, usd=False, since=None):
     out = []
     for p in glob.glob(os.path.join(root, "*", "*.jsonl")):
         sid = p[:-6]
-        main, mu = load(p, usd)
-        subs = {os.path.basename(a)[6:-6]: load(a, usd) for a in glob.glob(sid + "/subagents/agent-*.jsonl")}
+        main, mu = load(p, usd, since)
+        subs = {os.path.basename(a)[6:-6]: load(a, usd, since) for a in glob.glob(sid + "/subagents/agent-*.jsonl")}
         out.append({"session": os.path.basename(sid), "project": os.path.basename(os.path.dirname(p)),
                     "main": sum(main), "subs": {k: sum(v[0]) for k, v in subs.items()},
                     "turns": main + [x for v in subs.values() for x in v[0]], "unpriced": mu + sum(v[1] for v in subs.values())})
     return out
 
-def agents(root, top, usd=False):
-    """Flat ranking of the costliest subagent runs: (ITE or USD, session, agent id, type/description from .meta.json)."""
+def agent_rows(root, usd=False, since=None):
+    """(cost, session, agent id, agentType, description) per subagent. With since, agents with no in-window turns are dropped."""
     rows = []
     for p in glob.glob(os.path.join(root, "*", "*", "subagents", "agent-*.jsonl")):
         try: m = json.load(open(p[:-6] + ".meta.json"))
         except (OSError, ValueError): m = {}
-        rows.append((sum(load(p, usd)[0]), os.path.basename(os.path.dirname(os.path.dirname(p)))[:8], os.path.basename(p)[6:-6][:8],
+        ts = load(p, usd, since)[0]
+        if since and not ts: continue
+        rows.append((sum(ts), os.path.basename(os.path.dirname(os.path.dirname(p)))[:8], os.path.basename(p)[6:-6][:8],
                      str(m.get("agentType", "?")), str(m.get("description", ""))[:60]))
-    return sorted(rows, reverse=True)[:top]
+    return rows
+
+def agents(root, top, usd=False, since=None):
+    """Flat ranking of the costliest subagent runs: (ITE or USD, session, agent id, type/description from .meta.json)."""
+    return sorted(agent_rows(root, usd, since), reverse=True)[:top]
+
+def by_type(rows):
+    """(total, count, median, max, agentType) per type from agent_rows output, sorted by total desc."""
+    g = {}
+    for r in rows: g.setdefault(r[3], []).append(r[0])
+    return sorted(((sum(v), len(v), statistics.median(v), max(v), ty) for ty, v in g.items()), reverse=True)
 
 def main(argv):
     top = int(argv[argv.index("--top") + 1]) if "--top" in argv else 10
     usd = "--usd" in argv
-    args = [a for i, a in enumerate(argv) if not a.startswith("--") and (i == 0 or argv[i-1] != "--top")]
+    since = parse_since(argv[argv.index("--since") + 1]) if "--since" in argv else None
+    args = [a for i, a in enumerate(argv) if not a.startswith("--") and (i == 0 or argv[i-1] not in ("--top", "--since"))]
     root = os.path.expanduser(args[0] if args else "~/.claude/projects")
     if "--agents" in argv:
-        for c, sid, aid, ty, d in agents(root, top, usd):
-            print(f"{num(c, usd)} {sid} agent-{aid} {ty} {d}")
+        if "--by-type" in argv:
+            for tot, n, med, mx, ty in by_type(agent_rows(root, usd, since)):
+                print(f"{num(tot, usd)} n={n} median={num(med, usd, 0)} max={num(mx, usd, 0)} {ty}")
+        else:
+            for c, sid, aid, ty, d in agents(root, top, usd, since):
+                print(f"{num(c, usd)} {sid} agent-{aid} {ty} {d}")
         return
-    rs = receipts(root, usd)
+    rs = receipts(root, usd, since)
     for r in rs: r["total"] = r["main"] + sum(r["subs"].values())
     rs.sort(key=lambda r: -r["total"])
     if "--json" in argv:
@@ -134,6 +168,24 @@ def selftest():
                                        + m("d1", "deepseek-flash", input_tokens=5) + "\n")
     usd, unp = turns_usd(f"{d}/p/s2.jsonl")
     assert len(usd) == 1 and abs(usd[0] - 0.026) < 1e-12 and unp == 1, (usd, unp)
+    # --since / --by-type: s3 subagents have an old turn (10d), new turns (1h) and a turn with no timestamp (skipped)
+    now = datetime.now(timezone.utc)
+    stamp = lambda dt: dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    def at(i, ts, **u):
+        o = {"type": "assistant", "message": {"id": i, "usage": u}}
+        if ts: o["timestamp"] = ts
+        return json.dumps(o)
+    old, new, cut = stamp(now - timedelta(days=10)), stamp(now - timedelta(hours=1)), now - timedelta(days=7)
+    os.makedirs(f"{d}/q/s3/subagents")
+    open(f"{d}/q/s3/subagents/agent-old.jsonl", "w").write(at("a1", old, output_tokens=100) + "\n")                    # 500 ITE, outside 7d
+    open(f"{d}/q/s3/subagents/agent-new.jsonl", "w").write(at("b1", new, output_tokens=10) + "\n" + at("b2", None, output_tokens=1000) + "\n" + at("b3", new, output_tokens=20) + "\n")  # 50+100 in window, 5000 no ts
+    open(f"{d}/q/s3/subagents/agent-old.meta.json", "w").write('{"agentType":"t"}')
+    open(f"{d}/q/s3/subagents/agent-new.meta.json", "w").write('{"agentType":"u"}')
+    assert abs(parse_since("7d") - (datetime.now(timezone.utc) - timedelta(days=7))) < timedelta(seconds=5)
+    assert turns(f"{d}/q/s3/subagents/agent-new.jsonl", cut) == [50, 100] and turns(f"{d}/q/s3/subagents/agent-new.jsonl") == [50, 5000, 100]
+    assert agents(d, 5, False, cut) == [(150.0, "s3", "new", "u", "")], agents(d, 5, False, cut)
+    assert by_type(agent_rows(d, False, cut)) == [(150.0, 1, 150.0, 150.0, "u")], by_type(agent_rows(d, False, cut))
+    assert by_type(agent_rows(d)) == [(5150.0, 1, 5150.0, 5150.0, "u"), (610.0, 2, 305.0, 500.0, "t")], by_type(agent_rows(d))
     print("ok")
 
 if __name__ == "__main__":
