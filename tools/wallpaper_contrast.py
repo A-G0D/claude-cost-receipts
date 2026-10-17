@@ -9,7 +9,7 @@ DIM = float(_opt('--dim', 1))  # CSS brightness(): multiplies backdrop RGB (tand
 FILLS = ['fill-' + i for i in _opt('--fills', '1,2,3,4').split(',')]
 def _c(rgb, a): return {'$value': {'components': [x/255 for x in rgb], 'alpha': a}}
 # light fills assumed black-alpha at the dark white-alpha values (fill-2 .06 is verified; 1/3/4 are an assumption)
-_TH = {'light': {'fg-1': _c((0,0,0), .88), 'fg-2': _c((0,0,0), .72), 'fg-3': _c((0,0,0), .56),
+_TH = {'light': {'fg-1': _c((0,0,0), .88), 'fg-2': _c((0,0,0), .72), 'fg-3': _c((0,0,0), .56), 'fg-4': _c((0,0,0), .50),
                  'fill-1': _c((0,0,0), .04), 'fill-2': _c((0,0,0), .06), 'fill-3': _c((0,0,0), .09), 'fill-4': _c((0,0,0), .12),
                  'pane-main': _c((250,250,250), .45), 'pane-sidebar': _c((250,250,250), .55)},
        'cursor': {'pane-main': _c((28,26,23), .40), 'pane-sidebar': _c((28,26,23), .60)}}

@@ -136,7 +136,7 @@ def receipts(root, usd=False, since=None):
     out, ch = [], charged(root, usd, since)
     for p in glob.glob(os.path.join(root, "*", "*.jsonl")):
         sid = p[:-6]
-        if p not in ch: continue  # file appeared after charged() globbed (live session)
+        if p not in ch: continue  # appeared after charged() globbed (live session): undercounts by that file; rerun
         main, mu = ch[p]
         subs = {os.path.basename(a)[6:-6]: ch[a] for a in glob.glob(sid + "/subagents/**/agent-*.jsonl", recursive=True) if a in ch}
         out.append({"session": os.path.basename(sid), "project": os.path.basename(os.path.dirname(p)),
