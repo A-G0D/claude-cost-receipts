@@ -46,6 +46,8 @@ def main(argv):
     rs = receipts(os.path.expanduser(args[0] if args else "~/.claude/projects"))
     for r in rs: r["total"] = r["main"] + sum(r["subs"].values())
     rs.sort(key=lambda r: -r["total"])
+    if "--json" in argv:
+        return print(json.dumps([{k: v for k, v in r.items() if k != "turns"} for r in rs[:top]]))
     allt = [t for r in rs for t in r["turns"]]
     tot = sum(r["total"] for r in rs) or 1
     sub = sum(sum(r["subs"].values()) for r in rs)
