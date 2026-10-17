@@ -36,7 +36,8 @@ def tokens_by_model(root, mode):
         for line in open(p, errors="replace"):
             try: o = json.loads(line)
             except ValueError: continue
-            m = o.get("message") if isinstance(o, dict) else None
+            if not isinstance(o, dict): continue
+            m = o.get("message")
             if not (o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict)): continue
             u, k = m["usage"], m.get("id") or o.get("uuid")
             v = [u.get(f) or 0 for f in F]
@@ -49,7 +50,7 @@ def tokens_by_model(root, mode):
                 d[len(d)] = (m.get("model"), v); continue
             if k not in d or receipts.ite(u) > receipts.ite(dict(zip(F, d[k][1]))): d[k] = (m.get("model"), v)
         for k, (mod, v) in d.items():
-            if mode == "global" and best[k][1] != p: continue
+            if mode == "global" and best.get(k, (0, None))[1] != p: continue
             out.setdefault(mod, [0] * 4)[:] = [a + b for a, b in zip(out.get(mod, [0] * 4), v)]
     return out
 

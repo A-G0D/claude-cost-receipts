@@ -1,12 +1,16 @@
 # v2 (default): per-pixel linear-light Gaussian+saturate model (--table, --selftest). --legacy = old region-mean model.
 # Usage: python3 tools/wallpaper_contrast.py /tmp/wp   (dir of PNGs). Mirrors tools/contrast.mjs formulas.
+# --selftest needs PIL: run it WITHOUT -I. --fills 1,2,3,4 (default) = worst case over those fill tokens.
 import json, sys, glob, os
 from PIL import Image
 T = json.load(open(os.path.join(os.path.dirname(__file__), '../tokens/tokens.json')))['color']
 def _opt(k, d=None): return sys.argv[sys.argv.index(k)+1] if k in sys.argv else d
 DIM = float(_opt('--dim', 1))  # CSS brightness(): multiplies backdrop RGB (tandem: filter brightness(var(--wallpaper-dim)))
+FILLS = ['fill-' + i for i in _opt('--fills', '1,2,3,4').split(',')]
 def _c(rgb, a): return {'$value': {'components': [x/255 for x in rgb], 'alpha': a}}
-_TH = {'light': {'fg-1': _c((0,0,0), .88), 'fg-2': _c((0,0,0), .72), 'fg-3': _c((0,0,0), .56), 'fill-2': _c((0,0,0), .06),
+# light fills assumed black-alpha at the dark white-alpha values (fill-2 .06 is verified; 1/3/4 are an assumption)
+_TH = {'light': {'fg-1': _c((0,0,0), .88), 'fg-2': _c((0,0,0), .72), 'fg-3': _c((0,0,0), .56),
+                 'fill-1': _c((0,0,0), .04), 'fill-2': _c((0,0,0), .06), 'fill-3': _c((0,0,0), .09), 'fill-4': _c((0,0,0), .12),
                  'pane-main': _c((250,250,250), .45), 'pane-sidebar': _c((250,250,250), .55)},
        'cursor': {'pane-main': _c((28,26,23), .40), 'pane-sidebar': _c((28,26,23), .60)}}
 _BASE = dict(T)
@@ -20,8 +24,8 @@ def lum(rgb):
     return .2126*r + .7152*g + .0722*b
 def contrast(a, b):
     h, l = sorted([lum(a), lum(b)], reverse=True); return (h+.05)/(l+.05)
-def ratio(bd, pane, pa, fg):
-    s = over(*tok('fill-2'), over(tok(pane)[0], pa, bd)); c, a = tok(fg)
+def ratio(bd, pane, pa, fg, fill='fill-2'):
+    s = over(*tok(fill), over(tok(pane)[0], pa, bd)); c, a = tok(fg)
     return contrast(over(c, a, s), s)
 def regions(path):
     im = Image.open(path).convert('RGB').point(lambda v: v*DIM).resize((64, 36), Image.BOX); px = im.load()
@@ -36,7 +40,7 @@ def regions(path):
     return out
 FG = ('fg-1', 'fg-2', 'fg-3')
 def passes(rg, pane, pa):
-    return all(ratio(b, pane, pa, fg) >= 4.5 for b in rg for fg in FG)
+    return all(ratio(b, pane, pa, fg, f) >= 4.5 for b in rg for fg in FG for f in FILLS)
 def min_alpha(rg, pane):
     # bisection assumes pass is monotone in pane alpha (checked on a grid in solve())
     if passes(rg, pane, 0): return 0.0
@@ -91,17 +95,18 @@ def saturate(rgb, s):  # CSS filter saturate matrix on gamma-encoded 0..1 rgb (H
 def pixels(path, dim=None, sat=None):
     dim = DIM if dim is None else dim; sat = SAT if sat is None else sat
     im = Image.open(path).convert('RGB'); im = im.resize((IMG_W, round(im.height*IMG_W/im.width)), Image.BOX)
-    a = s2l(np.asarray(im, float)/255*dim)                      # dim as before (sRGB multiply), then linear
+    a = s2l(np.asarray(im, float)/255)                          # sRGB -> linear
     a = gauss(a, BLUR_CSS*IMG_W/CSS_W)                          # blur in linear light
     a = s2l(saturate(l2s(a), sat))                              # saturate matrix in encoded space, back to linear
+    a = s2l(l2s(a)*dim)                                         # dim last (CSS order); same sRGB multiply as the old code
     return (l2s(a)*255).reshape(-1, 3)                          # sRGB 0..255 rows for the existing compositing math
 def lum_v(rgb): return (s2l(rgb/255) * [.2126, .7152, .0722]).sum(-1)
-def ratio_v(bd, pane, pa, fg):
-    s = tok('fill-2')[1]*np.array(tok('fill-2')[0]) + (1-tok('fill-2')[1]) * (np.array(tok(pane)[0])*pa + bd*(1-pa))
+def ratio_v(bd, pane, pa, fg, fill='fill-2'):
+    fc, fa = tok(fill); s = fa*np.array(fc) + (1-fa) * (np.array(tok(pane)[0])*pa + bd*(1-pa))
     c, a = tok(fg); f = np.array(c)*a + s*(1-a)
     l1, l2 = lum_v(f), lum_v(s); return (np.maximum(l1, l2)+.05)/(np.minimum(l1, l2)+.05)
 def passes_v(px, pane, pa, q=0):  # q=0 worst pixel; q=.01 practical (99th percentile pixel)
-    r = np.min([ratio_v(px, pane, pa, fg) for fg in FG], 0); return np.quantile(r, q) >= 4.5
+    r = np.min([ratio_v(px, pane, pa, fg, f) for fg in FG for f in FILLS], 0); return np.quantile(r, q) >= 4.5
 def min_alpha_v(px, pane, q=0):
     if passes_v(px, pane, 0, q): return 0.0
     if not passes_v(px, pane, 1, q): return None
