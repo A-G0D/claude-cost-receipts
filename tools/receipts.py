@@ -29,7 +29,9 @@ def usd_of(model, u):
     if key == "haiku-5-5" and sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")) > 100_000:
         key = "haiku-5-5-long"
     i, cw, cr, o = PRICES[key]
-    return ((u.get("input_tokens") or 0) * i + (u.get("cache_creation_input_tokens") or 0) * cw
+    # 1h cache writes cost 1.6x the 5m write for every priced model (LiteLLM: sonnet 4/2.5, opus 8/5, haiku .2/.125)
+    h = min((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0, u.get("cache_creation_input_tokens") or 0)
+    return ((u.get("input_tokens") or 0) * i + (u.get("cache_creation_input_tokens") or 0) * cw + h * cw * .6
             + (u.get("cache_read_input_tokens") or 0) * cr + (u.get("output_tokens") or 0) * o) / 1e6
 
 def parse_since(spec):
@@ -197,6 +199,8 @@ def main(argv):
 
 def selftest():
     import tempfile
+    u = {"cache_creation_input_tokens": 1_000_000, "cache_creation": {"ephemeral_1h_input_tokens": 1_000_000}}
+    assert abs(usd_of("claude-sonnet-5-5", u) - 4.0) < 1e-9 and abs(usd_of("claude-opus-5-5", u) - 8.0) < 1e-9  # 1h write = 1.6x 5m (LiteLLM)
     d = tempfile.mkdtemp(); os.makedirs(f"{d}/p/s1/subagents")
     a = lambda i, **u: json.dumps({"type": "assistant", "message": {"id": i, "usage": u}})
     open(f"{d}/p/s1.jsonl", "w").write(a("m1", input_tokens=10, output_tokens=1) + "\n" + a("m1", input_tokens=10, output_tokens=2) + "\nnot json\n")
