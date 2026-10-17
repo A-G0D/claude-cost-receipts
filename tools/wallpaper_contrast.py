@@ -1,3 +1,4 @@
+# v2 (default): per-pixel linear-light Gaussian+saturate model (--table, --selftest). --legacy = old region-mean model.
 # Usage: python3 tools/wallpaper_contrast.py /tmp/wp   (dir of PNGs). Mirrors tools/contrast.mjs formulas.
 import json, sys, glob, os
 from PIL import Image
@@ -8,7 +9,9 @@ def _c(rgb, a): return {'$value': {'components': [x/255 for x in rgb], 'alpha': 
 _TH = {'light': {'fg-1': _c((0,0,0), .88), 'fg-2': _c((0,0,0), .72), 'fg-3': _c((0,0,0), .56), 'fill-2': _c((0,0,0), .06),
                  'pane-main': _c((250,250,250), .45), 'pane-sidebar': _c((250,250,250), .55)},
        'cursor': {'pane-main': _c((28,26,23), .40), 'pane-sidebar': _c((28,26,23), .60)}}
-T.update(_TH.get(_opt('--theme', 'dark'), {}))
+_BASE = dict(T)
+def set_theme(n): T.clear(); T.update(_BASE); T.update(_TH.get(n, {}))
+set_theme(_opt('--theme', 'dark'))
 def tok(n):
     v = T[n]['$value']; return [c*255 for c in v['components']], v['alpha']
 def over(c, a, below): return [x*a + b*(1-a) for x, b in zip(c, below)]
@@ -69,7 +72,73 @@ def solve(data):
         print(f'{pane}: median {statistics.median(vals):.3f}, max {max(vals):.3f} '
               f'(none-solvable: {sum(m is None for m in mins[pane])}); '
               f'fine at current {cur[pane]}: {ok_cur[pane]}/{len(data)}')
+# ---- v2 model (default; old behaviour = --legacy): per-pixel, linear light, real Gaussian, CSS saturate ----
+import numpy as np
+from PIL import ImageFilter
+SAT = float(_opt('--sat', 1.4))      # tandem --glass-sat / --blur-float: blur(24px) saturate(1.4)
+BLUR_CSS, CSS_W, IMG_W = 24, 1440, 360   # sigma = 24 CSS px * IMG_W/CSS_W = 6 px
+def s2l(v): v = np.asarray(v, float); return np.where(v <= .04045, v/12.92, ((v+.055)/1.055)**2.4)
+def l2s(v): v = np.clip(v, 0, 1); return np.where(v <= .0031308, v*12.92, 1.055*v**(1/2.4)-.055)
+def gauss(a, sigma):  # separable Gaussian on float HxWx3 (PIL blur rejects float modes); edge-replicated
+    r = int(3*sigma+1); k = np.exp(-np.arange(-r, r+1)**2/(2*sigma**2)); k /= k.sum()
+    for ax in (0, 1):
+        pad = [(0, 0)]*3; pad[ax] = (r, r); b = np.pad(a, pad, mode='edge')
+        a = sum(k[i]*np.take(b, range(i, i+a.shape[ax]), axis=ax) for i in range(2*r+1))
+    return a
+def saturate(rgb, s):  # CSS filter saturate matrix on gamma-encoded 0..1 rgb (HxWx3), clamped
+    m = np.array([[.213+.787*s, .715-.715*s, .072-.072*s], [.213-.213*s, .715+.285*s, .072-.072*s], [.213-.213*s, .715-.715*s, .072+.928*s]])
+    return np.clip(rgb @ m.T, 0, 1)
+def pixels(path, dim=None, sat=None):
+    dim = DIM if dim is None else dim; sat = SAT if sat is None else sat
+    im = Image.open(path).convert('RGB'); im = im.resize((IMG_W, round(im.height*IMG_W/im.width)), Image.BOX)
+    a = s2l(np.asarray(im, float)/255*dim)                      # dim as before (sRGB multiply), then linear
+    a = gauss(a, BLUR_CSS*IMG_W/CSS_W)                          # blur in linear light
+    a = s2l(saturate(l2s(a), sat))                              # saturate matrix in encoded space, back to linear
+    return (l2s(a)*255).reshape(-1, 3)                          # sRGB 0..255 rows for the existing compositing math
+def lum_v(rgb): return (s2l(rgb/255) * [.2126, .7152, .0722]).sum(-1)
+def ratio_v(bd, pane, pa, fg):
+    s = tok('fill-2')[1]*np.array(tok('fill-2')[0]) + (1-tok('fill-2')[1]) * (np.array(tok(pane)[0])*pa + bd*(1-pa))
+    c, a = tok(fg); f = np.array(c)*a + s*(1-a)
+    l1, l2 = lum_v(f), lum_v(s); return (np.maximum(l1, l2)+.05)/(np.minimum(l1, l2)+.05)
+def passes_v(px, pane, pa, q=0):  # q=0 worst pixel; q=.01 practical (99th percentile pixel)
+    r = np.min([ratio_v(px, pane, pa, fg) for fg in FG], 0); return np.quantile(r, q) >= 4.5
+def min_alpha_v(px, pane, q=0):
+    if passes_v(px, pane, 0, q): return 0.0
+    if not passes_v(px, pane, 1, q): return None
+    lo, hi = 0., 1.
+    for _ in range(30):
+        mid = (lo+hi)/2; lo, hi = (lo, mid) if passes_v(px, pane, mid, q) else (mid, hi)
+    return hi
+def selftest():
+    import unittest
+    class T_(unittest.TestCase):
+        def test_linear_avg(self):
+            a = np.zeros((8, 8, 3)); a[:, :4] = 1  # half white half black, linear light
+            self.assertAlmostEqual(float(lum_v(l2s(a.mean((0, 1)))*255)), .5, places=3)
+            self.assertLess(float(lum_v(np.array([127.5]*3))), .22)  # the legacy sRGB-mean error (0.214)
+        def test_sat_identity(self):
+            x = np.random.rand(5, 5, 3); self.assertTrue(np.allclose(saturate(x, 1.0), x))
+        def test_gauss_flat(self):
+            a = np.full((40, 40, 3), .3); self.assertTrue(np.allclose(gauss(a, 6), a, atol=1e-5))
+    r = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(T_)); sys.exit(not r.wasSuccessful())
+def table():
+    import math
+    rows = [(p, 'dark', 1.0) for p in sorted(glob.glob('/tmp/wp/*.png'))]
+    rows += [('/tmp/wp_tandem/f/forest.png', 'dark', .42), ('/tmp/wp_tandem/s/stone.png', 'cursor', .42), ('/tmp/wp_tandem/fo/fog.png', 'light', .98)]
+    f = lambda m: 'fail@1' if m is None else f'{math.ceil(m*100)/100:.2f}'
+    print('| image (theme, dim) | pane | old | new worst-px | delta | new practical p99 | real alpha | real passes (worst) |'); print('|---|---|---|---|---|---|---|---|')
+    for p, th, dim in rows:
+        set_theme(th); globals()['DIM'] = dim
+        old = regions(p); px = pixels(p, dim)
+        for pane in ('pane-main', 'pane-sidebar'):
+            o, w, pr = min_alpha(old, pane), min_alpha_v(px, pane), min_alpha_v(px, pane, .01)
+            d = '' if o is None or w is None else f'{w-o:+.2f}'
+            print(f'| {os.path.basename(p)} ({th}, {dim}) | {pane[5:]} | {f(o)} | {f(w)} | {d} | {f(pr)} | {tok(pane)[1]} | {passes_v(px, pane, tok(pane)[1])} |')
 if __name__ == '__main__':
+    if '--selftest' in sys.argv: selftest()
+    if '--table' in sys.argv: table(); sys.exit(0)
+    if '--legacy' not in sys.argv:
+        print('v2 model: use --table (13-image old-vs-new), --selftest, or --legacy for the old region model'); sys.exit(0)
     imgs = sorted(glob.glob(sys.argv[1] + '/*.png')); data = {os.path.basename(p): regions(p) for p in imgs}
     if '--solve' in sys.argv:
         solve(data); sys.exit(0)
