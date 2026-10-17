@@ -28,3 +28,9 @@ Caveats: ITE ratios unverified for non-Anthropic models; 5m vs 1h cache write no
 
 
 Niche: retroactive per-instance ranking over old transcripts. Anthropic OTel already has `query_source=subagent` and beta `agent_id` spans going forward (research/17), so expect this to be absorbed. Use as a Claude Code skill: `skill/receipts/SKILL.md`.
+
+## Other tools (iter12)
+- `tools/graph_view.py topics.json [state.json] > graph.html` — Monoglass DAG view (compprog topics).
+- `tools/hooks/route_model.py` — opt-in PreToolUse(Agent) hook that fills a cheap `model` on spawns naming none (log-only unless `UNIFY_ROUTE=1`); `tools/route_replay.py` prices it on your transcripts (upper bound, quality unmeasured).
+- `tools/token_drift.py consumer.css [theme [ref_theme]]` — diff a consumer's theme block vs `tokens/dist/tokens.css`.
+- `tools/pr_cost.py` — spend by branch outcome (local git only).
