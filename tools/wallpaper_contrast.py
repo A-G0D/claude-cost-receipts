@@ -2,6 +2,13 @@
 import json, sys, glob, os
 from PIL import Image
 T = json.load(open(os.path.join(os.path.dirname(__file__), '../tokens/tokens.json')))['color']
+def _opt(k, d=None): return sys.argv[sys.argv.index(k)+1] if k in sys.argv else d
+DIM = float(_opt('--dim', 1))  # CSS brightness(): multiplies backdrop RGB (tandem: filter brightness(var(--wallpaper-dim)))
+def _c(rgb, a): return {'$value': {'components': [x/255 for x in rgb], 'alpha': a}}
+_TH = {'light': {'fg-1': _c((0,0,0), .88), 'fg-2': _c((0,0,0), .72), 'fg-3': _c((0,0,0), .56), 'fill-2': _c((0,0,0), .06),
+                 'pane-main': _c((250,250,250), .45), 'pane-sidebar': _c((250,250,250), .55)},
+       'cursor': {'pane-main': _c((28,26,23), .40), 'pane-sidebar': _c((28,26,23), .60)}}
+T.update(_TH.get(_opt('--theme', 'dark'), {}))
 def tok(n):
     v = T[n]['$value']; return [c*255 for c in v['components']], v['alpha']
 def over(c, a, below): return [x*a + b*(1-a) for x, b in zip(c, below)]
@@ -14,7 +21,7 @@ def ratio(bd, pane, pa, fg):
     s = over(*tok('fill-2'), over(tok(pane)[0], pa, bd)); c, a = tok(fg)
     return contrast(over(c, a, s), s)
 def regions(path):
-    im = Image.open(path).convert('RGB').resize((64, 36), Image.BOX); px = im.load()
+    im = Image.open(path).convert('RGB').point(lambda v: v*DIM).resize((64, 36), Image.BOX); px = im.load()
     # one box-blur pass r=1 (24px at 1440p is ~0.6 cell of 64 across 2560)
     bl = [[tuple(sum(px[min(63,max(0,x+i)), min(35,max(0,y+j))][k] for i in (-1,0,1) for j in (-1,0,1))/9 for k in range(3))
            for x in range(64)] for y in range(36)]
