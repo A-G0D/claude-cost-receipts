@@ -20,9 +20,9 @@ def first(path):
 
 def sessions(root):
     out = []
-    for p in glob.glob(os.path.join(root, "*", "*", "subagents", "agent-*.jsonl")):
+    for p in glob.glob(os.path.join(root, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True):  # workflow subagents nest under subagents/workflows/wf_*/
         ts, pr = first(p)
-        out.append((os.path.dirname(os.path.dirname(p)), ts, pr, sum(turns(p))))
+        out.append((os.path.join(root, *os.path.relpath(p, root).split(os.sep)[:2]), ts, pr, sum(turns(p))))
     by = {}
     for sid, ts, pr, c in out: by.setdefault(sid, []).append((ts, pr, c))
     return by  # session -> [(ts, prompt, cost)]
@@ -50,6 +50,9 @@ def selftest():
     assert label(by["s2"]) == [(1, False), (100, True), (100, False)]
     r = replay(by, 0.5)
     assert r["cap"] == 1 and r["over"] == 3 and r["over_failed"] == 1 and r["saved"] == 99 and r["extra"] == 2, r
+    import tempfile; d = tempfile.mkdtemp(); os.makedirs(f"{d}/p/s9/subagents/workflows/wf_1")
+    open(f"{d}/p/s9/subagents/workflows/wf_1/agent-w.jsonl", "w").write(json.dumps({"type": "user", "message": {"content": "hi"}, "timestamp": "1"}) + "\n")
+    assert list(sessions(d)) == [f"{d}/p/s9"], sessions(d)  # session id from the path before subagents/
     print("ok")
 
 if __name__ == "__main__":

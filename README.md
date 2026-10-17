@@ -10,11 +10,11 @@ Cost receipts for Claude Code: per-session / per-subagent token cost tree from `
 Default unit = ITE (input-equivalent tokens): in 1, cache write 1.25, cache read 0.1, out 5; model-blind. `--usd` is model-aware (Anthropic list prices, research/16-pricing.md; deepseek etc. unpriced = 0; on Max/OAuth $ is a relative yardstick, not a bill). Cross-check vs ccusage: -6.1% / +0.9% on the two biggest sessions, no other sessions validated.
 Dedupes by message id; joins subagent transcripts to parent session.
 
-## Real run (owner's machine, 1428 sessions, 79,971 turns, 1810M ITE)
-- Subagents = 36.4% of cost. Top-10% of turns = 32.4% (turn tail is mild).
-- Subagent runs (824): top 1% = 20.8% of cost, top 10% = 53.9%; median 0.26M, p90 1.88M ITE.
-- Largest single subagent: 69M ITE (19% of its session) = $34.51 vs next-biggest run $9.51. `/usage` shows only percentage shares; ccusage has no subagent split (v20.0.34, run locally).
-- `--usd` totals: $1334 priced, 43,682 of ~80k turns unpriced (non-Anthropic models), so ITE and $ headline numbers differ.
+## Real run (owner's machine, 1454 sessions, 105,813 turns, 2351M ITE; corrected iter8 — earlier runs missed `subagents/workflows/wf_*` transcripts and under-reported by ~22%)
+- Subagents = 50.8% of cost. Top-10% of turns = 32.8% (turn tail is mild).
+- Subagent runs (2264): top 1% = 18.0% of cost, top 10% = 53.0%; median 0.21M, p90 1.24M ITE.
+- Largest single subagent: 69M ITE = $34.51 vs next-biggest $13.33 (`--agents --usd`). `/usage` shows only percentage shares; ccusage has no subagent split (v20.0.34, run locally).
+- `--usd` priced total excludes non-Anthropic models (unpriced turns shown in header), so ITE and $ headlines differ. Known: resumed/forked sessions double-count ~3% of message ids across files.
 
 ## Recipes (from the numbers)
 1. Look at the top subagent per session first; one runaway outweighs hundreds of normal ones.
@@ -22,7 +22,7 @@ Dedupes by message id; joins subagent transcripts to parent session.
 3. Cache reads are 0.1x: keep prompts stable, avoid reshuffling early context.
 
 ## Not done (tested, killed)
-Per-subagent cap enforcement: held-out replay at p90 cap saved 0 and cost -27% net (`tools/budget_replay.py`). Visibility only.
+Per-subagent cap enforcement: held-out replay saved 0 (iter5 data: -27% net; re-run on corrected data: no over-cap test runs, gate still fails) (`tools/budget_replay.py`). Visibility only.
 
 Caveats: ITE ratios unverified for non-Anthropic models; 5m vs 1h cache write not split.
 

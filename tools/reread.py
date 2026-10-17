@@ -67,8 +67,8 @@ def summarize(rows):
                 agg_reread_carry_share=sum(r[5] for r in rows) / sum(r[0] for r in rows))
 
 def main(root, main_sessions=False):
-    pat = ("*", "*.jsonl") if main_sessions else ("*", "*", "subagents", "agent-*.jsonl")
-    rows = [analyze(p) for p in glob.glob(os.path.join(root, *pat))]
+    pat = ("*", "*.jsonl") if main_sessions else ("*", "*", "subagents", "**", "agent-*.jsonl")
+    rows = [analyze(p) for p in glob.glob(os.path.join(root, *pat), recursive=True)]
     rows = [r for r in rows if r[0] > 0]
     rows.sort(key=lambda r: -r[0])
     f = 10 if main_sessions else 100
@@ -94,6 +94,9 @@ def selftest():
     t, tr, dup, carry = analyze(p)[:4]
     assert t == 400 and tr == 200 and dup == 100, (t, tr, dup)
     assert abs(carry - 100 * 2 * 0.1) < 1e-9, carry  # dup seen after 2 turns, 2 remain
+    os.makedirs(f"{d}/p/s1/subagents/workflows/wf_1"); w = d + "/p/s1/subagents/workflows/wf_1/agent-w.jsonl"
+    open(w, "w").write("\n".join(json.dumps(e) for e in ev))
+    assert glob.glob(os.path.join(d, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True) == [w]  # nested workflow transcript matched by main()'s pattern
     print("ok")
 
 if __name__ == "__main__":

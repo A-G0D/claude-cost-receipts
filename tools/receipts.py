@@ -52,6 +52,7 @@ def turns(path, since=None):
             o = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(o, dict): continue  # valid JSON but not an object, e.g. '[1]'
         m = o.get("message")
         if o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict) \
                 and (since is None or in_window(o.get("timestamp"), since)):
@@ -67,6 +68,7 @@ def turns_usd(path, since=None):
             o = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(o, dict): continue  # valid JSON but not an object, e.g. '[1]'
         m = o.get("message")
         if o.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict) \
                 and (since is None or in_window(o.get("timestamp"), since)):
@@ -94,7 +96,7 @@ def receipts(root, usd=False, since=None):
     for p in glob.glob(os.path.join(root, "*", "*.jsonl")):
         sid = p[:-6]
         main, mu = load(p, usd, since)
-        subs = {os.path.basename(a)[6:-6]: load(a, usd, since) for a in glob.glob(sid + "/subagents/agent-*.jsonl")}
+        subs = {os.path.basename(a)[6:-6]: load(a, usd, since) for a in glob.glob(sid + "/subagents/**/agent-*.jsonl", recursive=True)}
         out.append({"session": os.path.basename(sid), "project": os.path.basename(os.path.dirname(p)),
                     "main": sum(main), "subs": {k: sum(v[0]) for k, v in subs.items()},
                     "turns": main + [x for v in subs.values() for x in v[0]], "unpriced": mu + sum(v[1] for v in subs.values())})
@@ -103,12 +105,12 @@ def receipts(root, usd=False, since=None):
 def agent_rows(root, usd=False, since=None):
     """(cost, session, agent id, agentType, description) per subagent. With since, agents with no in-window turns are dropped."""
     rows = []
-    for p in glob.glob(os.path.join(root, "*", "*", "subagents", "agent-*.jsonl")):
+    for p in glob.glob(os.path.join(root, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True):
         try: m = json.load(open(p[:-6] + ".meta.json"))
         except (OSError, ValueError): m = {}
         ts = load(p, usd, since)[0]
         if since and not ts: continue
-        rows.append((sum(ts), os.path.basename(os.path.dirname(os.path.dirname(p)))[:8], os.path.basename(p)[6:-6][:8],
+        rows.append((sum(ts), os.path.relpath(p, root).split(os.sep)[1][:8], os.path.basename(p)[6:-6][:8],
                      str(m.get("agentType", "?")), str(m.get("description", ""))[:60]))
     return rows
 
@@ -142,10 +144,10 @@ def main(argv):
     if "--json" in argv:
         return print(json.dumps([{k: v for k, v in r.items() if k not in ("turns", "unpriced")} for r in rs[:top]]))
     allt = [t for r in rs for t in r["turns"]]
-    tot = sum(r["total"] for r in rs) or 1
+    tot = sum(r["total"] for r in rs)
     sub = sum(sum(r["subs"].values()) for r in rs)
     tot_s = f"total=${tot:.2f} unpriced_turns={sum(r['unpriced'] for r in rs)}" if usd else f"total={tot/1e6:.1f}M ITE"
-    print(f"sessions={len(rs)} turns={len(allt)} {tot_s}  subagent share={sub/tot:.1%}  top-10%-turns share={tail_share(allt):.1%}")
+    print(f"sessions={len(rs)} turns={len(allt)} {tot_s}  subagent share={sub/(tot or 1):.1%}  top-10%-turns share={tail_share(allt):.1%}")
     for r in rs[:top]:
         print(f"{num(r['total'], usd)} {r['session'][:8]} {r['project'][-40:]}  main={num(r['main'], usd, 0)} subs={len(r['subs'])}x={num(sum(r['subs'].values()), usd, 0)}  tail10%={tail_share(r['turns']):.0%}")
         for k, v in sorted(r["subs"].items(), key=lambda x: -x[1])[:3]:
@@ -186,6 +188,13 @@ def selftest():
     assert agents(d, 5, False, cut) == [(150.0, "s3", "new", "u", "")], agents(d, 5, False, cut)
     assert by_type(agent_rows(d, False, cut)) == [(150.0, 1, 150.0, 150.0, "u")], by_type(agent_rows(d, False, cut))
     assert by_type(agent_rows(d)) == [(5150.0, 1, 5150.0, 5150.0, "u"), (610.0, 2, 305.0, 500.0, "t")], by_type(agent_rows(d))
+    # workflow subagents live one level deeper (subagents/workflows/wf_*/); non-object JSON lines are skipped
+    os.makedirs(f"{d}/q/s3/subagents/workflows/wf_1")
+    open(f"{d}/q/s3/subagents/workflows/wf_1/agent-w.jsonl", "w").write("[1]\n" + at("w1", new, output_tokens=2) + "\n")
+    assert (10.0, "s3", "w", "?", "") in agent_rows(d), agent_rows(d)
+    assert [r["subs"].get("w") for r in receipts(d) if r["session"] == "s3"] == []  # s3 has no main .jsonl
+    open(f"{d}/q/s3.jsonl", "w").write("123\n")
+    assert [r["subs"]["w"] for r in receipts(d) if r["session"] == "s3"] == [10.0]
     print("ok")
 
 if __name__ == "__main__":

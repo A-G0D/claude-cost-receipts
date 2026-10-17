@@ -10,7 +10,7 @@ from receipts import turns
 
 def load(root):
     rows = []
-    for p in glob.glob(os.path.join(root, "*", "*", "subagents", "agent-*.jsonl")):
+    for p in glob.glob(os.path.join(root, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True):
         try: m = json.load(open(p[:-6] + ".meta.json"))
         except (OSError, ValueError): m = {}
         ts, pr = "", None
@@ -81,6 +81,9 @@ def selftest():
                  prompt="p" * (500 if i % 5 == 0 else 20), cost=1000.0 if i % 5 == 0 else 10.0 + i % 7) for i in range(200)]
     o = run(rows, k=10); assert o["bucket"][0] == 1.0 and o["knn5"][0] == 1.0, o
     assert abs(o["global"][0] - o["global"][2] / 100) < 1e-9 and o["agentType-median"][0] <= 0.25, o
+    import tempfile; d = tempfile.mkdtemp(); os.makedirs(f"{d}/p/s1/subagents/workflows/wf_1")
+    open(f"{d}/p/s1/subagents/workflows/wf_1/agent-w.jsonl", "w").write(json.dumps({"type": "user", "message": {"content": "hi"}}) + "\n")
+    assert len(load(d)) == 1, load(d)  # nested workflow transcript is found
     print("selftest ok")
 
 if __name__ == "__main__":
