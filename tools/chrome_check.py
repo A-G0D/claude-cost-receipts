@@ -15,7 +15,7 @@ def shot(html, out):
 d = tempfile.mkdtemp(); H = round(900 * 360 / 1440); PA = .5; pane = np.array([22, 24, 23.])
 for f in files:
     f = os.path.abspath(f); r = []
-    for k, pn in (("bd", ""), ("out", '<div style="position:absolute;inset:0;backdrop-filter:blur(24px) saturate(1.4);background:rgb(22 24 23/.5)"></div><div style="position:absolute;inset:0;background:rgb(255 255 255/' + str(FILL) + ')"></div>')):
+    for k, pn in (("bd", ""), ("out", '<div style="position:absolute;inset:0;' + ('' if WP else 'backdrop-filter:blur(24px) saturate(1.4);') + 'background:rgb(22 24 23/.5)"></div><div style="position:absolute;inset:0;background:rgb(255 255 255/' + str(FILL) + ')"></div>')):
         h = f'{d}/{k}.html'; open(h, "w").write(f'<body style="margin:0;width:1440px;height:900px;background:#000"><div style="position:absolute;inset:{'-80px' if WP else 0};background:url(file://{f}) center/cover;filter:{'blur(32px) saturate(.9) ' if WP and k == 'out' else ''}brightness({DIM if k == 'out' else 1})"></div>{pn}</body>'); shot(h, f'{d}/{k}.png')
     pred = (pane * PA + w.pixels(f'{d}/bd.png', DIM, wp=(32, .9) if WP else None) * (1 - PA)).reshape(H, 360, 3); pred = pred * (1 - FILL) + 255 * FILL
     o = np.asarray(Image.open(f'{d}/out.png').convert('RGB').resize((360, H), Image.BOX), float)

@@ -92,11 +92,11 @@ def gauss(a, sigma):  # separable Gaussian on float HxWx3 (PIL blur rejects floa
 def saturate(rgb, s):  # CSS filter saturate matrix on gamma-encoded 0..1 rgb (HxWx3), clamped
     m = np.array([[.213+.787*s, .715-.715*s, .072-.072*s], [.213-.213*s, .715+.285*s, .072-.072*s], [.213-.213*s, .715-.715*s, .072+.928*s]])
     return np.clip(rgb @ m.T, 0, 1)
-def pixels(path, dim=None, sat=None, wp=None):  # wp=(blur_px, sat): tandem .tk-wallpaper-blur = blur(32px) saturate(.9) brightness(dim) BEFORE the pane backdrop-filter
+def pixels(path, dim=None, sat=None, wp=None):  # wp=(blur_px, sat): tandem .tk-wallpaper-blur = blur(32px) saturate(.9) brightness(dim); panes sit on it unblurred. Without wp: raw wallpaper under a blur(24px) saturate(1.4) glass pane
     dim = DIM if dim is None else dim; sat = SAT if sat is None else sat
     im = Image.open(path).convert('RGB'); im = im.resize((IMG_W, round(im.height*IMG_W/im.width)), Image.BOX)
     a = np.asarray(im, float)/255
-    if wp: a = saturate(gauss(a, wp[0]*IMG_W/CSS_W), wp[1])*dim; dim = 1.0
+    if wp: return (saturate(gauss(a, wp[0]*IMG_W/CSS_W), wp[1])*dim*255).reshape(-1, 3)  # tandem sidebar/main panes have NO backdrop-filter (base.css; only mat-float/field blur)
     a = gauss(a, BLUR_CSS*IMG_W/CSS_W)                          # Chrome blurs gamma-encoded values (research/25: linear-light blur was 8 levels too bright)
     a = saturate(a, sat)
     return (a*dim*255).reshape(-1, 3)                           # dim last (CSS order)                          # sRGB 0..255 rows for the existing compositing math
