@@ -65,7 +65,7 @@ def _sample(n, relaxed, seen):
         tp = mp[:-len(".meta.json")] + ".jsonl"
         if not os.path.exists(tp) or os.path.getsize(tp) > 30e6: continue
         r = scan(tp, relaxed)
-        if r and len(r["prompt"]) < 6000 and 300 <= len(r["text"]) <= 6000 and os.path.isdir(r["cwd"]):
+        if r and len(r["prompt"]) < 20000 and 200 <= len(r["text"]) <= 30000 and os.path.isdir(r["cwd"]):
             out.append(dict(toolUseId=m["toolUseId"], model=m.get("model"), tier=("strict", "bash", "web")[relaxed], **r))
             if len(out) == n: break
     return out
