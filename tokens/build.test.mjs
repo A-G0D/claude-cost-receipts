@@ -92,3 +92,9 @@ test('a11y overrides emit @media blocks for both themes', () => {
   assert.match(css, /@media \(prefers-contrast: more\) \{\n {2}:root\[data-theme="tandem-dark"\] \{\n {4}--line: rgb\(255 255 255 \/ \.16\);/);
   assert.match(css, /@media \(prefers-reduced-transparency: reduce\)/);
 });
+
+test('a11y overrides emit Swift enums', () => {
+  const sw = generateSwift(JSON.parse(readFileSync(new URL('./tokens.json', import.meta.url), 'utf8')));
+  assert.match(sw, /enum DesignTokensContrastMoreDark \{\n {4}static let line = Color\(red: 1, green: 1, blue: 1, opacity: 0\.16\)/);
+  assert.match(sw, /enum DesignTokensReducedTransparencyLight/);
+});

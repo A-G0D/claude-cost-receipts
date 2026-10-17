@@ -162,3 +162,31 @@ enum DesignTokensLight {
     static let errorSurface = delRow
     static let codeBg = Color(red: 0, green: 0, blue: 0, opacity: 0.05)
 }
+
+enum DesignTokensReducedTransparencyDark {
+    static let paneSidebar = Color(red: 0.1059, green: 0.1098, blue: 0.1137, opacity: 1)
+    static let paneMain = Color(red: 0.0941, green: 0.098, blue: 0.102, opacity: 1)
+    static let panePanel = Color(red: 0.1216, green: 0.1294, blue: 0.1255, opacity: 1)
+    static let matFloat = Color(red: 0.1333, green: 0.1373, blue: 0.1412, opacity: 1)
+    static let matField = Color(red: 0.1176, green: 0.1216, blue: 0.1255, opacity: 1)
+}
+
+enum DesignTokensReducedTransparencyLight {
+    static let paneSidebar = Color(red: 0.949, green: 0.949, blue: 0.9529, opacity: 1)
+    static let paneMain = Color(red: 0.9686, green: 0.9686, blue: 0.9725, opacity: 1)
+    static let panePanel = Color(red: 0.9843, green: 0.9843, blue: 0.9843, opacity: 1)
+    static let matFloat = Color(red: 1, green: 1, blue: 1, opacity: 1)
+    static let matField = Color(red: 1, green: 1, blue: 1, opacity: 1)
+}
+
+enum DesignTokensContrastMoreDark {
+    static let line = Color(red: 1, green: 1, blue: 1, opacity: 0.16)
+    static let fg3 = Color(red: 1, green: 1, blue: 1, opacity: 0.72)
+    static let fg4 = Color(red: 1, green: 1, blue: 1, opacity: 0.62)
+}
+
+enum DesignTokensContrastMoreLight {
+    static let line = Color(red: 0, green: 0, blue: 0, opacity: 0.16)
+    static let fg3 = Color(red: 0, green: 0, blue: 0, opacity: 0.72)
+    static let fg4 = Color(red: 0, green: 0, blue: 0, opacity: 0.62)
+}
