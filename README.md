@@ -33,7 +33,5 @@ Niche: retroactive per-instance ranking over old transcripts. Anthropic OTel alr
 - `tools/graph_view.py topics.json [state.json] > graph.html` — Monoglass DAG view (compprog topics).
 - `tools/hooks/route_model.py` — opt-in PreToolUse(Agent) hook that fills a cheap `model` on spawns naming none (log-only unless `UNIFY_ROUTE=1`); `tools/route_replay.py` prices it on your transcripts (upper bound, quality unmeasured).
 - `tools/token_drift.py consumer.css [theme [ref_theme]]` — diff a consumer's theme block vs `tokens/dist/tokens.css`.
-- `tools/results_view.py [--cd T] [--diff] RUN.json|log ... > runs.html` — paired pass/fail grid for eval runs (cad-agent poseinv json), Wilson CI + sign test.
-- `tools/glass_floor.py [--theme light] [--alpha A] IMG...` — min pane alpha per wallpaper dim, and min dim for a given alpha (dark: dimming helps; light: it doesn't).
 - `tools/sync_light.py tandem/tokens.css` — regenerate `modes.light` from tandem-light (tandem is normative), then `node tokens/build.mjs`.
 - `tools/pr_cost.py` — spend by branch outcome (local git only).
