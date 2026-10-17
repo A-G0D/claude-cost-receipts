@@ -75,7 +75,7 @@ const L = tokens.modes.light.color;
 // Light = tandem-light verbatim (research/41: tandem DESIGN.md:141 is normative). It misses the 4.5:1 policy in the places listed here;
 // these tests pin the EXACT failing set so a regression or an (unrecorded) fix both break the build. Remove entries when tandem is fixed.
 // fg-1/2 on pane-main/sidebar: alpha .45/.55 too low over bright backdrops (patches/tandem-pane-alpha.diff raises light panes to .62); fg-3 .56 marginal; add #1F9D74 on white <4.5.
-const KNOWN_LIGHT_FG = ['fg-1 pane-main', 'fg-1 pane-sidebar', 'fg-2 pane-main', 'fg-2 pane-sidebar', 'fg-3 mat-float', 'fg-3 pane-main', 'fg-3 pane-sidebar'], KNOWN_LIGHT_WHITE = ['add'], KNOWN_LIGHT_FG_CELLS = -1;
+const KNOWN_LIGHT_FG = ['fg-1 pane-main', 'fg-1 pane-sidebar', 'fg-2 pane-main', 'fg-2 pane-sidebar', 'fg-3 mat-float', 'fg-3 pane-main', 'fg-3 pane-sidebar'], KNOWN_LIGHT_WHITE = ['add'], KNOWN_LIGHT_FG_CELLS = 42;
 const fails = (tuples) => [...new Set(tuples)].sort();
 
 test('light fg-1..3 policy misses are exactly the known set', () => {
